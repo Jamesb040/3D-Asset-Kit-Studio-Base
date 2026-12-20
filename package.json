@@ -1,0 +1,22 @@
+{
+  "name": "threejs-asset-studio-template",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "description": "Reusable standalone Three.js + TypeScript 3D asset studio template. Universal glTF 2.0 PBR (Albedo + Normal + ORM + optional Emissive), auto-fit viewer, quality profiles, 720p/1080p showcase video renderer, and game-engine export for Godot, Unity, Unreal, Three.js, and Babylon.js.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "jszip": "^3.10.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.4"
+  }
+}
