@@ -201,3 +201,143 @@ export function mirrorX(source: THREE.BufferGeometry): THREE.BufferGeometry {
   geo.computeVertexNormals();
   return geo;
 }
+
+/**
+ * Create a sphere / dome / rounded knob part.
+ */
+export function createSpherePart(
+  radius: number,
+  widthSegments = 14,
+  heightSegments = 10,
+): THREE.BufferGeometry {
+  return new THREE.SphereGeometry(radius, widthSegments, heightSegments);
+}
+
+/**
+ * Create a cone / roof cap / spike / tree tier part.
+ */
+export function createConePart(
+  radius: number,
+  height: number,
+  radialSegments = 12,
+  openEnded = false,
+): THREE.BufferGeometry {
+  return new THREE.ConeGeometry(radius, height, radialSegments, 1, openEnded);
+}
+
+/**
+ * Create a torus / ring / tire / life preserver / collar part.
+ */
+export function createTorusPart(
+  radius: number,
+  tube: number,
+  radialSegments = 10,
+  tubularSegments = 20,
+  arc = Math.PI * 2,
+): THREE.BufferGeometry {
+  return new THREE.TorusGeometry(radius, tube, radialSegments, tubularSegments, arc);
+}
+
+/**
+ * Create a smooth tube swept along 3D `[x, y, z]` control points (pipes, rails, hoses, handles).
+ */
+export function createTubeAlongPoints(
+  points: Array<[number, number, number]>,
+  radius = 0.04,
+  tubularSegments = 20,
+  radialSegments = 8,
+  closed = false,
+): THREE.BufferGeometry {
+  const vectors = points.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+  const curve = new THREE.CatmullRomCurve3(vectors, closed);
+  return new THREE.TubeGeometry(curve, tubularSegments, radius, radialSegments, closed);
+}
+
+/**
+ * Create a tapered box (wider or narrower at the top — great for hulls, pedestals, rooftops, crates).
+ */
+export function createTaperedBox(
+  bottomW: number,
+  bottomD: number,
+  topW: number,
+  topD: number,
+  height: number,
+): THREE.BufferGeometry {
+  const geo = new THREE.BoxGeometry(1, height, 1);
+  const pos = geo.getAttribute('position');
+  for (let i = 0; i < pos.count; i += 1) {
+    const isTop = pos.getY(i) > 0;
+    const sx = isTop ? topW : bottomW;
+    const sz = isTop ? topD : bottomD;
+    pos.setX(i, pos.getX(i) * sx);
+    pos.setZ(i, pos.getZ(i) * sz);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Place `count` copies of a geometry evenly around the Y axis at `radius`.
+ * Useful for bolts, rivets, spokes, pillars, and turret ring details.
+ */
+export function radialArray(
+  count: number,
+  radius: number,
+  buildOne: (angleRad: number, index: number) => THREE.BufferGeometry,
+  y = 0,
+): THREE.BufferGeometry[] {
+  const items: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const angle = (i / Math.max(1, count)) * Math.PI * 2;
+    const g = buildOne(angle, i);
+    placeAt(g, Math.sin(angle) * radius, y, Math.cos(angle) * radius, 0, angle, 0);
+    items.push(g);
+  }
+  return items;
+}
+
+/**
+ * Deterministic rock/terrain vertex jitter using a seeded PRNG (no `Math.random()`).
+ * Vertices sharing the same rounded position move together so seams never tear.
+ */
+export function applyRockJitter(
+  source: THREE.BufferGeometry,
+  amount = 0.06,
+  seed = 1337,
+): THREE.BufferGeometry {
+  const geo = source.clone();
+  const pos = geo.getAttribute('position');
+  const offsets = new Map<string, [number, number, number]>();
+
+  const hash = (key: string): number => {
+    let h = seed >>> 0;
+    for (let i = 0; i < key.length; i += 1) {
+      h ^= key.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  };
+  const unit = (h: number, salt: number): number => {
+    const x = Math.imul((h ^ salt) >>> 0, 2654435761) >>> 0;
+    return (x / 4294967295) * 2 - 1;
+  };
+
+  for (let i = 0; i < pos.count; i += 1) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const key = `${Math.round(x * 1000)}:${Math.round(y * 1000)}:${Math.round(z * 1000)}`;
+    let off = offsets.get(key);
+    if (!off) {
+      const h = hash(key);
+      off = [unit(h, 17) * amount, unit(h, 53) * amount, unit(h, 97) * amount];
+      offsets.set(key, off);
+    }
+    pos.setXYZ(i, x + off[0], y + off[1], z + off[2]);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+

@@ -1,45 +1,94 @@
-# AGENT_RULES — 3D Asset Studio Template (`CORE_VERSION = 2.0.0`)
+# AGENT_RULES — 3D Asset Kit Studio Base (`CORE_VERSION = 2.1.0`)
 
-Permanent operating rules for AI agents building new 3D asset kits from this standalone template.
+Permanent operating rules for AI agents building new 3D asset kits from this template.
 
 ## 1. Core vs. Kit Boundary (Mandatory)
 
 - **`src/core/` is LOCKED studio infrastructure. Never edit `src/core/` when creating a new asset kit.**
 - Everything for a new kit lives ONLY in **`src/kit/`**:
-  - `src/kit/kit.config.ts` — studio title, quality profile, atlas size, scale bar, video defaults (`720p`/`1080p`, `30`/`60` FPS), feature flags.
+  - `src/kit/kit.config.ts` — title, quality profile, atlas size, scale bar, video defaults (`720p`/`1080p`, `30`/`60` FPS), feature flags (`sunnyTheme`, `enableDepth`, `enableVideo`, etc.).
   - `src/kit/palette.ts` — material IDs, colors, styles, linear roughness/metalness, optional emissive.
   - `src/kit/props/*.ts` — pure Three.js geometry builders returning `PropBlueprint[]`.
   - `src/kit/index.ts` — registers tabs/kits in `REGISTERED_KITS`.
 - Need a custom procedural texture painter? Call `registerMaterialPainter(styleId, fn)` from `src/core/materialRegistry` inside `src/kit/` — do not modify `src/core/`.
 
-## 2. Universal 3D Material Standard (Mandatory)
+## 2. Universal 3D Material Standard (NB3-Friendly → glTF 2.0)
 
-This template targets **Godot 4, Unity (URP/HDRP), Unreal Engine 5, Three.js, and Babylon.js** using the **glTF 2.0 Metallic-Roughness PBR** standard:
+This template targets **Godot 4, Unity (URP/HDRP), Unreal Engine 5, Three.js, and Babylon.js** using **glTF 2.0 Metallic-Roughness PBR**:
 - **Albedo (Base Color)**: sRGB
-- **Normal Map**: Tangent-space, **OpenGL `+Y`** (Linear / `NoColorSpace`). Flip toggle is built in for DirectX `-Y` inputs.
-- **ORM Map**: Linear / `NoColorSpace`, channel-packed **`R` = AO, `G` = Roughness, `B` = Metalness**. (Uploading individual AO/Roughness/Metalness images auto-packs them into ORM.)
-- **Optional Emissive**: sRGB on pure black background (for lights, beacons, LEDs, screens).
-- **NB3-Friendly Inputs → Automatic Standard Output**: Image generators struggle with packed RGB `ORM` maps, so this studio accepts **separate clean maps** (`Albedo`, `Normal +Y`, optional `Depth/Height`, and individual grayscale `AO` / `Roughness` / `Metalness` / `Emissive`). Missing A/R/M channels automatically fall back to `palette.ts` values, and uploaded `Depth/Height` folds relief directly into `normalMap` via Sobel blending (plus optional crevice AO).
-- **Do NOT attach raw `bumpMap`/Depth maps to glTF export materials** — standard engines and `GLTFExporter` ignore them; keep them folded into `normalMap` (and optionally saved as standalone `Textures/height.{png|webp}` in the ZIP).
+- **Normal Map**: Tangent-space, **OpenGL `+Y`** (Linear). DirectX `-Y` flip and strength are baked into both the GLB and loose `Textures/normal.{png|webp}` on export.
+- **ORM Map**: Linear, channel-packed **`R` = AO, `G` = Roughness, `B` = Metalness**. Upload individual grayscale `AO` / `Roughness` / `Metalness` maps (easier for NB3!) and missing channels fall back to `palette.ts` automatically. Roughness/Metalness sliders are baked into both the GLB and loose `Textures/orm.{png|webp}`.
+- **Optional Depth / Height**: Never attached as a raw glTF `bumpMap`. Instead, Sobel slopes fold relief directly into `normalMap` (plus optional crevice AO) and optionally export as `Textures/height.{png|webp}` in the Release ZIP.
+- **Optional Emissive**: sRGB on pure black background.
+- **UV Orientation**: Exports use top-left glTF origin (`v = 1 - v`, `flipY = false`) so embedded GLB textures and loose `Textures/*.{png|webp}` match 1:1 pixel-for-pixel.
+- **Low-Poly Flat Shading**: When `flatShading` is enabled, export splits vertex normals automatically so assets stay faceted in every engine.
 
-## 3. Authoring Rules for New Kits
+## 3. Geometry Helper Cheat Sheet (`src/core/geometryKit.ts`)
 
-- Ground every asset at **`y = 0`** and center horizontally around `x = z = 0` (`groundToY0`, `centerXZ` in `src/core/geometryKit.ts`).
-- **1 unit = 1 meter**, **Y-Up**, **Forward = `+Z`**.
-- Use **`mode: 'merged'`** (default) for static props (1 draw call per asset).
-- Use **`mode: 'rigged'`** for articulated assets (vehicles with spinning/steering wheels, tanks with rotating turrets, doors, beacons). Assign `pivot` and `pivotOrigin` on `SubPart` and optional `onAnimate(root, delta, elapsed)`.
-- Use `atlasPreset: 'auto-grid'` for any number of props, or pick `'grid-2x2-strip' | 'grid-3x2-strip' | 'grid-3x3-corner' | 'single-hero'`.
-- Respect the kit's active `QualityProfile` budget (`low-poly`: ≤15k tris/tab, `stylized`: ≤40k tris/tab, `high-poly`: ≤150k tris/tab).
-- Every `SubPart.materialId` must exist in the tab's `palette`.
-- IDs must be lowercase, stable, and filesystem-safe (used in exported `.glb`/`.zip`/`.webm` filenames).
+Import from `../../core/geometryKit` inside `src/kit/props/*.ts`:
 
-## 4. Verification Guardrails
+| Helper | Exact Signature |
+| :--- | :--- |
+| `groundToY0` | `(geo: BufferGeometry, groundY = 0) => BufferGeometry` |
+| `centerXZ` | `(geo: BufferGeometry) => BufferGeometry` |
+| `placeAt` | `(geo: BufferGeometry, x, y, z, rx = 0, ry = 0, rz = 0) => BufferGeometry` |
+| `createBevelBox` | `(width, height, depth, bevel = 0.025, bevelSegments = 1) => BufferGeometry` |
+| `createTaperedBox` | `(bottomW, bottomD, topW, topD, height) => BufferGeometry` |
+| `createCylinderPart` | `(topR, bottomR, height, radialSegments = 16, openEnded = false) => BufferGeometry` |
+| `createConePart` | `(radius, height, radialSegments = 12, openEnded = false) => BufferGeometry` |
+| `createSpherePart` | `(radius, widthSegments = 14, heightSegments = 10) => BufferGeometry` |
+| `createTorusPart` | `(radius, tube, radialSegments = 10, tubularSegments = 20, arc = 2π) => BufferGeometry` |
+| `createLathePart` | `(profile: Array<[r, y]>, segments = 16) => BufferGeometry` |
+| `createExtrudePolygon` | `(points: Array<[x, y]>, depth, bevel = 0.015) => BufferGeometry` |
+| `createFramePart` | `(outerW, outerH, thickness, depth, bevel = 0.008) => BufferGeometry` |
+| `createTubeAlongPoints` | `(points: Array<[x, y, z]>, radius = 0.04, tubularSegs = 20, radialSegs = 8, closed = false) => BufferGeometry` |
+| `radialArray` | `(count, radius, buildOne: (angleRad, index) => BufferGeometry, y = 0) => BufferGeometry[]` |
+| `mirrorX` | `(source: BufferGeometry) => BufferGeometry` |
+| `applyRockJitter` | `(source: BufferGeometry, amount = 0.06, seed = 1337) => BufferGeometry` |
 
-- **Never install or run Playwright/Puppeteer or headless browsers unless explicitly requested.**
-- **Never read Three.js GLSL internals inside `node_modules/three`.** Use public Three.js APIs only.
-- After writing kit files, run:
+Built-in `MaterialStyle.style` painters (`src/core/materialRegistry.ts`):
+`wood`, `iron`, `painted_metal`, `brushed_steel`, `rubber`, `glass`, `camo`, `concrete`, `stone`, `fabric`, `linen`, `straw`, `terracotta`, `wax`, `wicker`, `pewter`, `herb`, `plastic`, `emissive`, `leather`.
+
+## 4. Example Prop (Nested Rig + Exported glTF Animation Clip)
+
+```ts
+import { createBevelBox, createCylinderPart, groundToY0, placeAt } from '../../core/geometryKit';
+import type { PropBlueprint } from '../../core/types';
+
+export function makeMiniTurret(): PropBlueprint {
+  return {
+    id: 'mini-turret',
+    name: 'Mini Turret',
+    mode: 'rigged',
+    subParts: [
+      { name: 'Base', materialId: 'steel', pivot: 'Hull', geometry: groundToY0(createBevelBox(1.2, 0.4, 1.4, 0.03)) },
+      { name: 'TurretHead', materialId: 'coral_paint', pivot: 'Turret', parentPivot: 'Hull', pivotOrigin: [0, 0.55, 0], geometry: placeAt(createBevelBox(0.7, 0.35, 0.8, 0.03), 0, 0.58, 0) },
+      { name: 'Barrel', materialId: 'navy_iron', pivot: 'Barrel', parentPivot: 'Turret', pivotOrigin: [0, 0.58, 0.35], geometry: placeAt(createCylinderPart(0.06, 0.07, 0.9, 10), 0, 0.58, 0.78, Math.PI / 2, 0, 0) },
+    ],
+    animations: [
+      {
+        name: 'ScanLoop',
+        duration: 4,
+        tracks: [{ pivot: 'Turret', property: 'rotation.y', times: [0, 1, 2, 3, 4], values: [0, 0.6, 0, -0.6, 0] }],
+      },
+    ],
+    onAnimate: (root, _dt, elapsed) => {
+      const turret = root.getObjectByName('Turret');
+      if (turret) turret.rotation.y = Math.sin(elapsed * 1.4) * 0.6;
+    },
+  };
+}
+```
+
+## 5. Conventions & Verification
+
+- **1 unit = 1 meter**, **Y-Up**, **Forward = `+Z`**, grounded at **`y = 0`**, centered near `x = z = 0`.
+- Use `mode: 'merged'` (default) for static props; `mode: 'rigged'` for articulated assets.
+- Use `atlasPreset: 'auto-grid'` for arbitrary counts, or `'grid-2x2-strip' | 'grid-3x2-strip' | 'grid-3x3-corner' | 'single-hero'`.
+- Always run all three checks after edits (no Playwright/headless browsers unless requested):
   ```bash
   npm run typecheck
+  npm run validate
   npm run build
   ```
-- If both pass with zero errors, stop and report the result concisely.
+- Never read Three.js GLSL internals inside `node_modules/three`.

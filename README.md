@@ -1,45 +1,29 @@
-# 3D Asset Studio Template (`v2.0.0`)
+# 3D Asset Kit Studio Base (`v2.1.0`)
 
-A **standalone, copy-and-reuse** Three.js + TypeScript asset creation studio template. Copy this folder whenever you want to build a new Low-Poly, Stylized, or High-Poly 3D asset pack—without rebuilding the viewer, camera, UV packer, PBR slots, video renderer, or exporter.
+A cheerful, **standalone, reusable** Three.js + TypeScript 3D asset studio template. Copy or use this GitHub template whenever you want to build a Low-Poly, Stylized, or High-Poly asset kit—without rebuilding the viewer, camera, UV packer, PBR pipeline, video renderer, validator, or exporter.
 
-## What's Already Built In (`src/core/` — Locked)
+## Highlights
 
-- **NB3-Friendly Inputs → Universal glTF 2.0 PBR Pipeline** (works natively in **Godot 4, Unity, Unreal Engine 5, Three.js, and Babylon.js**):
-  - Upload whatever clean single-purpose maps your generator produces: **Albedo**, **Normal (OpenGL `+Y`, DX flip toggle)**, optional **Depth/Height**, and separate grayscale **AO / Roughness / Metalness** (or pre-packed **ORM** from Substance/Blender/Polyhaven), plus optional **Emissive**.
-  - **Smart Per-Channel Fallback:** Any un-uploaded AO/Roughness/Metalness channel falls back cleanly to your `palette.ts` values — never wipes out metals or matte materials.
-  - **Fold Depth → Normal (+Y) & Crevice AO:** Uploaded Depth/Height maps fold crisp micro-relief directly into the exported glTF `normalMap` via Sobel blending (so relief survives inside `.glb`!), and optionally bundle as `Textures/height.{png|webp}` in the Release `.zip`.
-- **Auto-Fit Viewer & Quality Profiles**:
-  - Automatic bounding-box grid layout & camera framing (`3/4`, `Front`, `Side`, `Top`).
-  - Live switcher for **`Low Poly`**, **`Stylized`**, and **`High Poly`** presets (shadows, flat shading, exposure, tri budgets).
-  - Checker, wireframe, flat shading, grid, configurable scale bar, turntable, rigged animation toggle, FPS / draw-call / triangle HUD.
-- **UV Atlas Packer (`1024²` / `2048²` / `4096²`)**:
-  - Presets: `auto-grid`, `grid-2x2-strip`, `grid-3x2-strip`, `grid-3x3-corner`, `single-hero`, plus reserved watermark-free safe zone.
-  - Supports both **`merged`** static props and **`rigged`** animated hierarchies sharing one atlas material.
-- **Synchronized Starter Reference Generator & AI Prompts**:
-  - Generates aligned **Albedo**, **Color-ID**, **Normal (OpenGL `+Y`)**, **ORM**, and optional **Emissive** starter atlases + copyable AI prompts + Reference Pack `.zip`.
-- **Showcase Video Renderer (`.webm`)**:
-  - Choice of **`720p` (1280×720)** or **`1080p` (1920×1080)** at **`30` or `60 FPS`**.
-  - Solo orbit per asset + group finale sweep with live progress bar and cancel/restore.
-- **Game-Ready Exporter**:
-  - Single asset `.glb`, full kit `.glb`, and **Release Pack `.zip`** (`Models_GLB/` kit + individual GLBs, `Textures/` in **PNG or WebP** at `512`–`4096px`, `manifest.json`, `uv_manifest.json`, and 5-engine `README.md`).
+- **Sunny Toy Workshop Theme + Neutral Studio Toggle:** Bright sky-blue backdrop (`#CDEBFF`), cream floor (`#FFF4D6`), coral/teal/sun-yellow UI, `NeutralToneMapping`, rounded typography (`Nunito`), and a one-click **Neutral** toggle in the toolbar for unbiased PBR material checks.
+- **NB3-Friendly Inputs → Universal glTF 2.0 Standard:** Drop any single-purpose maps (**Albedo, Normal +Y, optional Depth/Height, and separate grayscale AO / Roughness / Metalness** or pre-packed ORM + Emissive). Missing channels fall back cleanly to `palette.ts`; Depth folds relief directly into `normalMap` (and optional crevice AO).
+- **1:1 Export Parity for Godot 4, Unity, Unreal 5, Three.js & Babylon.js:**
+  - Embedded GLB textures and loose `Textures/*.{png|webp}` share top-left UV orientation (`flipY = false`), baked Roughness/Metalness sliders, baked Normal strength + DX flip, and automatic split-normal flat shading for Low-Poly kits.
+- **Nested Rigs + Exportable glTF Animation Clips:** `parentPivot` trees (e.g., `Tower → LanternRoom → BeaconSpin` or `Turret → Barrel`) and declarative `animations` export directly inside `.glb` files.
+- **720p & 1080p @ 30 / 60 FPS Showcase Video Renderer (`.webm`):** Solo 360° orbit per asset + group finale sweep, UI lock during capture, clean restore of Solo/Grid positions, progress bar & cancel.
+- **Expanded Geometry Helpers + Headless Validator (`npm run validate`):** Catches missing material IDs, duplicate IDs, conflicting/cyclic pivots, floating parts, grounding/centering issues, triangle budget overflows, and watermark-zone UV collisions—without opening a browser.
+- **Mobile-Responsive Layout.**
 
-## Quick Start (New Kit in 30 Seconds)
+## Quick Start
 
-1. Copy this folder to a new project name (e.g., `military-asset-kit`).
-2. Run:
-   ```bash
-   npm install
-   npm run dev
-   ```
-3. Only edit files inside **`src/kit/`**:
-   - `src/kit/kit.config.ts` (title, quality tier, scale bar, video defaults, feature flags)
-   - `src/kit/palette.ts` (material definitions)
-   - `src/kit/props/*.ts` (3D asset geometry builders)
-   - `src/kit/index.ts` (register tabs)
-4. Verify:
-   ```bash
-   npm run typecheck
-   npm run build
-   ```
+```bash
+npm install
+npm run dev
+```
 
-See [AGENT_RULES.md](./AGENT_RULES.md) for the exact AI agent rules.
+Only edit files inside **`src/kit/`**. Start with **[AGENTS.md](./AGENTS.md)** and **[AGENT_RULES.md](./AGENT_RULES.md)** (Claude Code users: **[CLAUDE.md](./CLAUDE.md)**).
+
+```bash
+npm run typecheck
+npm run validate
+npm run build
+```

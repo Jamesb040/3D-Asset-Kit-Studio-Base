@@ -100,6 +100,11 @@ function makeCheckerTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+const SUNNY_BG = 0xcdebff;
+const SUNNY_FLOOR = 0xfff4d6;
+const NEUTRAL_BG = 0xd8dde4;
+const NEUTRAL_FLOOR = 0xb8c0ca;
+
 function makeScaleLabel(text: string): THREE.Sprite {
   const canvas = document.createElement('canvas');
   canvas.width = 320;
@@ -108,15 +113,15 @@ function makeScaleLabel(text: string): THREE.Sprite {
   if (!ctx) throw new Error('Unable to create scale label.');
 
   ctx.clearRect(0, 0, 320, 128);
-  ctx.fillStyle = 'rgba(11, 13, 16, 0.84)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
   ctx.beginPath();
-  ctx.roundRect(14, 20, 292, 88, 16);
+  ctx.roundRect(14, 20, 292, 88, 20);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 197, 107, 0.68)';
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#ff6b5e';
+  ctx.lineWidth = 4;
   ctx.stroke();
-  ctx.fillStyle = '#ffd08a';
-  ctx.font = '700 40px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#27305a';
+  ctx.font = '800 42px "Nunito", "Segoe UI Rounded", "Segoe UI", system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, 160, 64);
@@ -139,9 +144,11 @@ export class StudioViewport {
   private readonly container: HTMLElement;
   private readonly keyLight: THREE.DirectionalLight;
   private readonly rimLight: THREE.DirectionalLight;
+  private readonly hemiLight: THREE.HemisphereLight;
   private readonly floor: THREE.Mesh;
-  private readonly grid: THREE.GridHelper;
+  private grid: THREE.GridHelper;
   private scaleBar: THREE.Group;
+  private neutralStudio = false;
   private readonly scaleBarConfig: ScaleBarConfig;
   private readonly checkerMaterial: THREE.MeshStandardMaterial;
   private readonly checkerTexture: THREE.CanvasTexture;
@@ -187,17 +194,18 @@ export class StudioViewport {
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.pixelRatioCap));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    // NeutralToneMapping preserves vivid, cheerful toy/stylized colors without muting them
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = this.quality.toneMappingExposure;
     this.renderer.shadowMap.enabled = this.quality.shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.setClearColor(0x0b0d10, 1);
+    this.renderer.setClearColor(SUNNY_BG, 1);
     this.renderer.domElement.className = 'viewport-canvas';
     this.renderer.domElement.setAttribute('aria-label', '3D asset viewport');
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0b0d10);
+    this.scene.background = new THREE.Color(SUNNY_BG);
 
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.05, 250);
     this.camera.position.set(6, 5, 8);
@@ -219,8 +227,11 @@ export class StudioViewport {
     this.scene.environment = this.environmentTexture;
     this.scene.environmentIntensity = this.quality.envMapIntensity;
 
-    this.keyLight = new THREE.DirectionalLight(0xffead2, this.quality.keyLightIntensity);
-    this.keyLight.position.set(6, 9, 7);
+    this.hemiLight = new THREE.HemisphereLight(0xeef8ff, 0xffe9b5, 0.72);
+    this.scene.add(this.hemiLight);
+
+    this.keyLight = new THREE.DirectionalLight(0xfff7e6, this.quality.keyLightIntensity);
+    this.keyLight.position.set(6, 10, 7);
     this.keyLight.castShadow = this.quality.shadows;
     this.keyLight.shadow.mapSize.set(this.quality.shadowMapSize, this.quality.shadowMapSize);
     this.keyLight.shadow.bias = -0.0005;
@@ -234,27 +245,20 @@ export class StudioViewport {
     this.keyLight.shadow.camera.bottom = -sc;
     this.scene.add(this.keyLight);
 
-    this.rimLight = new THREE.DirectionalLight(0x8bbaff, this.quality.rimLightIntensity);
+    this.rimLight = new THREE.DirectionalLight(0x9bd6ff, this.quality.rimLightIntensity);
     this.rimLight.position.set(-6, 4.5, -5.5);
     this.scene.add(this.rimLight);
 
     this.floor = new THREE.Mesh(
       new THREE.PlaneGeometry(80, 80),
-      new THREE.MeshStandardMaterial({ color: 0x11161d, roughness: 0.94, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({ color: SUNNY_FLOOR, roughness: 0.92, metalness: 0.0 }),
     );
     this.floor.rotation.x = -Math.PI / 2;
     this.floor.position.y = -0.006;
     this.floor.receiveShadow = true;
     this.scene.add(this.floor);
 
-    this.grid = new THREE.GridHelper(24, 24, 0x4c5d74, 0x222b38);
-    this.grid.position.y = 0.002;
-    const gridMats = Array.isArray(this.grid.material) ? this.grid.material : [this.grid.material];
-    for (const m of gridMats) {
-      m.transparent = true;
-      m.opacity = 0.5;
-      m.depthWrite = false;
-    }
+    this.grid = this.createGrid(false);
     this.scene.add(this.grid);
 
     this.scaleBar = this.buildScaleBar(scaleBarConfig);
@@ -293,7 +297,7 @@ export class StudioViewport {
     group.add(
       new THREE.LineSegments(
         geo,
-        new THREE.LineBasicMaterial({ color: 0xffc56b, transparent: true, opacity: 0.92, depthWrite: false }),
+        new THREE.LineBasicMaterial({ color: 0xff6b5e, transparent: true, opacity: 0.95, depthWrite: false }),
       ),
     );
     const label = makeScaleLabel(config.label);
@@ -335,6 +339,50 @@ export class StudioViewport {
     this.camera.updateProjectionMatrix();
   }
 
+  private createGrid(neutral: boolean): THREE.GridHelper {
+    const g = new THREE.GridHelper(
+      24,
+      24,
+      neutral ? 0x6f7782 : 0x7cb9e8,
+      neutral ? 0x9aa2ad : 0xe9dab0,
+    );
+    g.position.y = 0.002;
+    const mats = Array.isArray(g.material) ? g.material : [g.material];
+    for (const m of mats) {
+      m.transparent = true;
+      m.opacity = neutral ? 0.48 : 0.6;
+      m.depthWrite = false;
+    }
+    return g;
+  }
+
+  /** Toggle between Sunny Toy Workshop backdrop and neutral grey studio for unbiased PBR checks. */
+  setNeutralStudio(enabled: boolean): void {
+    this.neutralStudio = enabled;
+    const bg = enabled ? NEUTRAL_BG : SUNNY_BG;
+    const floorColor = enabled ? NEUTRAL_FLOOR : SUNNY_FLOOR;
+    this.scene.background = new THREE.Color(bg);
+    this.renderer.setClearColor(bg, 1);
+    (this.floor.material as THREE.MeshStandardMaterial).color.setHex(floorColor);
+    this.hemiLight.color.setHex(enabled ? 0xffffff : 0xeef8ff);
+    this.hemiLight.groundColor.setHex(enabled ? 0x808080 : 0xffe9b5);
+    this.hemiLight.intensity = enabled ? 0.55 : 0.72;
+    this.keyLight.color.setHex(enabled ? 0xffffff : 0xfff7e6);
+    this.rimLight.color.setHex(enabled ? 0xdde5ee : 0x9bd6ff);
+
+    const visible = this.grid.visible;
+    this.scene.remove(this.grid);
+    this.grid.geometry.dispose();
+    const next = this.createGrid(enabled);
+    next.visible = visible;
+    this.grid = next;
+    this.scene.add(this.grid);
+  }
+
+  isNeutralStudio(): boolean {
+    return this.neutralStudio;
+  }
+
   /** Lock viewport canvas to exact capture dimensions (used by videoRenderer). */
   beginCapture(width: number, height: number): () => void {
     this.capturing = true;
@@ -343,6 +391,8 @@ export class StudioViewport {
     const prevCtrl = this.controls.enabled;
     const prevVis = this.propObjects.map((o) => o.visible);
     const prevRot = this.propObjects.map((o) => o.rotation.clone());
+    // Bug 4 fix: also snapshot & restore object positions so Solo view stays at origin
+    const prevObjPos = this.propObjects.map((o) => o.position.clone());
 
     this.controls.enabled = false;
     this.renderer.setPixelRatio(1);
@@ -355,6 +405,7 @@ export class StudioViewport {
       this.propObjects.forEach((o, i) => {
         o.visible = prevVis[i] ?? true;
         if (prevRot[i]) o.rotation.copy(prevRot[i]);
+        if (prevObjPos[i]) o.position.copy(prevObjPos[i]);
       });
       this.camera.position.copy(prevPos);
       this.controls.target.copy(prevTarget);
@@ -400,9 +451,16 @@ export class StudioViewport {
       this.fpsFrames = 0;
     }
 
-    if (this.mode === 'inspector' && this.turntableEnabled) {
-      const selected = this.propObjects[this.selectedIndex];
-      if (selected) selected.rotation.y += delta * 0.48;
+    // Bug 6 fix: Spin works in both Solo (Inspector) AND Grid (Showcase) views
+    if (this.turntableEnabled) {
+      if (this.mode === 'inspector') {
+        const selected = this.propObjects[this.selectedIndex];
+        if (selected) selected.rotation.y += delta * 0.48;
+      } else {
+        for (const obj of this.propObjects) {
+          obj.rotation.y += delta * 0.36;
+        }
+      }
     }
 
     if (this.animateRigs && this.layout) {

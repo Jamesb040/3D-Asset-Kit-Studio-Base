@@ -103,6 +103,7 @@ export class StudioShell {
   private scaleEnabled: boolean;
   private turntableEnabled = false;
   private rigsEnabled = true;
+  private neutralStudio = false;
   private toastTimer = 0;
 
   constructor(root: HTMLElement, config: StudioConfig, kits: KitDefinition[]) {
@@ -117,12 +118,14 @@ export class StudioShell {
     this.videoResolution = config.video.resolution;
     this.videoFps = config.video.fps;
     this.scaleEnabled = config.scaleBar.enabled;
+    this.neutralStudio = config.features.sunnyTheme === false;
 
     document.title = `${config.title} — ${config.subtitle}`;
     this.root.classList.add('studio-root');
     this.root.innerHTML = this.template();
     this.captureElements();
     this.viewport = new StudioViewport(q<HTMLElement>(this.root, '#viewport'), this.activeQuality, config.scaleBar);
+    if (this.neutralStudio) this.viewport.setNeutralStudio(true);
 
     this.bindStaticEvents();
     this.bindRightPanelEvents();
@@ -193,6 +196,7 @@ export class StudioShell {
                 ${this.config.scaleBar.enabled ? `<button type="button" data-toggle="scale" class="active">Scale</button>` : ''}
                 <button type="button" data-toggle="turntable">Spin</button>
                 <button type="button" data-toggle="rigs" class="active">Rigs</button>
+                <button type="button" data-toggle="neutral" title="Switch between Sunny Toy Workshop and Neutral Grey Studio">Neutral</button>
               </div>
             </div>
           </section>
@@ -290,11 +294,12 @@ export class StudioShell {
   }
 
   private renderTabs(): void {
+    const busy = Boolean(this.videoHandle);
     this.tabbarEl.innerHTML = this.tabs
       .map((tab) => {
         const active = tab.id === this.activeTabId ? ' active' : '';
         const badge = tab.badge ? `<span class="tab-badge">${esc(tab.badge)}</span>` : '';
-        return `<button type="button" class="tab-button${active}" data-tab="${esc(tab.id)}" role="tab">${esc(tab.title)}${badge}</button>`;
+        return `<button type="button" class="tab-button${active}" data-tab="${esc(tab.id)}" role="tab" ${busy ? 'disabled' : ''}>${esc(tab.title)}${badge}</button>`;
       })
       .join('');
   }
@@ -324,23 +329,37 @@ export class StudioShell {
 
   private renderPropList(): void {
     const rt = this.getRuntime();
+    const busy = Boolean(this.videoHandle);
     this.propCountEl.textContent = `${rt.layout.props.length} assets · ${rt.layout.atlasSize}²`;
     this.propListEl.innerHTML = rt.layout.props
       .map((prop, index) => {
         const active = index === this.selectedIndex ? ' active' : '';
         const rigBadge = prop.blueprint.mode === 'rigged' ? `<span class="rig-badge">RIG</span>` : '';
+        const animBadge = (prop.blueprint.animations?.length ?? 0) > 0 ? `<span class="anim-badge">ANIM</span>` : '';
         return `
-          <button type="button" class="prop-card${active}" data-prop="${index}" title="${esc(prop.blueprint.description ?? prop.blueprint.name)}">
+          <button type="button" class="prop-card${active}" data-prop="${index}" ${busy ? 'disabled' : ''} title="${esc(prop.blueprint.description ?? prop.blueprint.name)}">
             <div class="prop-row">
               <span class="prop-index">${esc(prop.cell.label)}</span>
               <span class="prop-name">${esc(prop.blueprint.name)}</span>
-              ${rigBadge}
+              ${rigBadge}${animBadge}
             </div>
             <div class="prop-meta">${prop.triangleCount.toLocaleString()} tris · ${prop.parts.length} parts · ${prop.fillPercent.toFixed(0)}% UV</div>
           </button>
         `;
       })
       .join('');
+  }
+
+  /** Lock navigation & export controls while recording video so capture never corrupts state. */
+  private setRecordingUiLocked(locked: boolean): void {
+    this.root.classList.toggle('is-recording', locked);
+    this.renderTabs();
+    this.renderPropList();
+    const qSel = this.root.querySelector<HTMLSelectElement>('#quality-select');
+    if (qSel) qSel.disabled = locked;
+    this.root.querySelectorAll<HTMLButtonElement>('button[data-mode], button[data-cam], button[data-toggle]').forEach((b) => {
+      b.disabled = locked;
+    });
   }
 
   private renderPbrSlot(kind: PbrUploadKind, title: string, desc: string, filename: string | null, accept = 'image/*'): string {
@@ -376,9 +395,9 @@ export class StudioShell {
           ${f.enableDepth ? this.renderPbrSlot('depth', 'Depth / Height (Optional · Helper)', 'Folds relief into Normal (+Y) & crevice AO.', state.depthName) : ''}
           <div class="prompt-label">Individual grayscale (recommended for NB3 · auto-packed to ORM)</div>
           <div class="mini-grid-3">
-            <label class="mini-slot" title="Falls back to palette AO if empty"><span>AO (R)</span><small>${esc(state.aoName ?? 'palette')}</small><input type="file" accept="image/*" data-upload="ao" hidden /></label>
-            <label class="mini-slot" title="Falls back to palette roughness if empty"><span>Rough (G)</span><small>${esc(state.roughnessName ?? 'palette')}</small><input type="file" accept="image/*" data-upload="roughness" hidden /></label>
-            <label class="mini-slot" title="Falls back to palette metalness if empty"><span>Metal (B)</span><small>${esc(state.metalnessName ?? 'palette')}</small><input type="file" accept="image/*" data-upload="metalness" hidden /></label>
+            <label class="mini-slot" data-drop="ao" title="Falls back to palette AO if empty"><span>AO (R)</span><small>${esc(state.aoName ?? 'palette')}</small><input type="file" accept="image/*" data-upload="ao" hidden /></label>
+            <label class="mini-slot" data-drop="roughness" title="Falls back to palette roughness if empty"><span>Rough (G)</span><small>${esc(state.roughnessName ?? 'palette')}</small><input type="file" accept="image/*" data-upload="roughness" hidden /></label>
+            <label class="mini-slot" data-drop="metalness" title="Falls back to palette metalness if empty"><span>Metal (B)</span><small>${esc(state.metalnessName ?? 'palette')}</small><input type="file" accept="image/*" data-upload="metalness" hidden /></label>
           </div>
           ${this.renderPbrSlot('orm', 'Packed ORM (Optional · Substance/Blender)', 'Overrides A/R/M channels if provided.', state.ormName)}
           ${f.enableEmissive ? this.renderPbrSlot('emissive', 'Emissive (Optional · sRGB)', 'Glowing lights/LEDs on black.', state.emissiveName) : ''}
@@ -501,12 +520,22 @@ export class StudioShell {
   }
 
   private bindStaticEvents(): void {
+    // Bug 7 fix: stop the browser from navigating away if a dropped image misses a slot
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('drop', (e) => {
+      if (!(e.target as HTMLElement | null)?.closest?.('[data-drop]')) {
+        e.preventDefault();
+      }
+    });
+
     this.tabbarEl.addEventListener('click', (e) => {
+      if (this.videoHandle) return;
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-tab]');
       if (btn?.dataset.tab) this.activateTab(btn.dataset.tab);
     });
 
     this.propListEl.addEventListener('click', (e) => {
+      if (this.videoHandle) return;
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-prop]');
       if (!btn?.dataset.prop) return;
       this.selectedIndex = Number(btn.dataset.prop);
@@ -566,6 +595,9 @@ export class StudioShell {
         } else if (key === 'rigs') {
           this.rigsEnabled = !this.rigsEnabled;
           this.viewport.setAnimateRigs(this.rigsEnabled);
+        } else if (key === 'neutral') {
+          this.neutralStudio = !this.neutralStudio;
+          this.viewport.setNeutralStudio(this.neutralStudio);
         }
         this.syncToolbarButtons();
       });
@@ -795,10 +827,12 @@ export class StudioShell {
           if (bar) bar.style.width = `${Math.round(ratio * 100)}%`;
         },
       });
+      this.setRecordingUiLocked(true);
       this.renderRightPanel();
       void this.videoHandle.promise
         .then((res) => {
           this.videoHandle = null;
+          this.setRecordingUiLocked(false);
           this.videoProgress = res.cancelled ? 0 : 1;
           this.videoStatus = res.cancelled ? 'Render cancelled.' : `Saved ${res.filename}`;
           this.showToast(this.videoStatus);
@@ -806,6 +840,7 @@ export class StudioShell {
         })
         .catch((err) => {
           this.videoHandle = null;
+          this.setRecordingUiLocked(false);
           this.videoStatus = formatError(err);
           this.showToast(this.videoStatus);
           this.renderRightPanel();
@@ -845,7 +880,8 @@ export class StudioShell {
         (k === 'grid' && this.gridEnabled) ||
         (k === 'scale' && this.scaleEnabled) ||
         (k === 'turntable' && this.turntableEnabled) ||
-        (k === 'rigs' && this.rigsEnabled);
+        (k === 'rigs' && this.rigsEnabled) ||
+        (k === 'neutral' && this.neutralStudio);
       btn.classList.toggle('active', active);
     });
   }

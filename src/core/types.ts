@@ -68,6 +68,23 @@ export interface MaterialStyle {
 
 export type MaterialPalette = Record<string, MaterialStyle>;
 
+export interface KeyframeTrackDef {
+  /** Named pivot group (must match a `SubPart.pivot` name). */
+  pivot: string;
+  /** Property to animate in radians (for rotation) or meters (for position). */
+  property: 'rotation.x' | 'rotation.y' | 'rotation.z' | 'position.x' | 'position.y' | 'position.z';
+  /** Keyframe timestamps in seconds. */
+  times: number[];
+  /** Values matching `times` length. */
+  values: number[];
+}
+
+export interface AnimationClipDef {
+  name: string;
+  duration: number;
+  tracks: KeyframeTrackDef[];
+}
+
 export interface SubPart {
   name: string;
   materialId: string;
@@ -75,10 +92,12 @@ export interface SubPart {
   /**
    * Optional pivot name for `mode: 'rigged'` props.
    * Sub-parts sharing the same pivot are merged together as a separate named
-   * child mesh/group so engines & studio hooks can rotate/animate them.
+   * child group so engines & studio hooks can rotate/animate them.
    */
   pivot?: string;
-  /** Optional pivot origin in meters (defaults to [0, 0, 0]). */
+  /** Optional parent pivot name for nested hierarchies (e.g. `Barrel` under `Turret`). */
+  parentPivot?: string;
+  /** Optional world-space pivot origin in meters (defaults to [0, 0, 0]). */
   pivotOrigin?: [number, number, number];
 }
 
@@ -89,7 +108,9 @@ export interface PropBlueprint {
   /** Defaults to `'merged'` (1 draw call per prop). Use `'rigged'` for articulated parts. */
   mode?: PropBuildMode;
   subParts: SubPart[];
-  /** Optional per-frame animation hook when `mode === 'rigged'` or turntable is active. */
+  /** Declarative keyframe clips exported natively inside `.glb` files. */
+  animations?: AnimationClipDef[];
+  /** Optional per-frame viewport preview hook (not exported unless listed in `animations`). */
   onAnimate?: (root: THREE.Object3D, delta: number, elapsed: number) => void;
 }
 
@@ -144,6 +165,8 @@ export interface FeatureFlags {
   enableRefPack: boolean;
   /** Allow switching Low-Poly / Stylized / High-Poly quality profiles live in the toolbar. */
   enableQualitySwitcher: boolean;
+  /** Start in the Sunny Toy Workshop theme (user can toggle Neutral Studio in the toolbar). */
+  sunnyTheme?: boolean;
 }
 
 export interface StudioConfig {

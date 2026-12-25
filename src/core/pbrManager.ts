@@ -177,6 +177,7 @@ export class TabPbrManager {
   private readonly starterAlbedo: THREE.CanvasTexture;
   private readonly starterNormal: THREE.CanvasTexture;
   private readonly starterOrm: THREE.CanvasTexture;
+  private readonly hasPaletteEmissive: boolean;
   private readonly starterEmissive: THREE.CanvasTexture | null;
 
   private albedoTex: THREE.Texture | null = null;
@@ -215,7 +216,8 @@ export class TabPbrManager {
       : null;
     if (this.starterEmissive) this.starterEmissive.name = 'starter-emissive';
 
-    const hasPaletteEmissive = Object.values(palette).some((s) => Boolean(s.emissive));
+    this.hasPaletteEmissive = Object.values(palette).some((s) => Boolean(s.emissive));
+    const hasPaletteEmissive = this.hasPaletteEmissive;
 
     this.material = new THREE.MeshStandardMaterial({
       name: 'SharedAtlasMaterial',
@@ -537,13 +539,15 @@ export class TabPbrManager {
     this.emissiveTex = null;
     this.individualImages = {};
 
+    // Bug 5 fix: restore emissive color & intensity strictly from palette (no white glow leak!)
     this.material.map = this.starterAlbedo;
     this.material.normalMap = this.starterNormal;
     this.material.aoMap = this.starterOrm;
     this.material.roughnessMap = this.starterOrm;
     this.material.metalnessMap = this.starterOrm;
-    const hasEmissive = Boolean(this.starterEmissive && this.material.emissive.getHex() !== 0);
-    this.material.emissiveMap = hasEmissive ? this.starterEmissive : null;
+    this.material.emissive.set(this.hasPaletteEmissive ? 0xffffff : 0x000000);
+    this.material.emissiveMap = this.hasPaletteEmissive ? this.starterEmissive : null;
+    this.material.emissiveIntensity = this.hasPaletteEmissive ? 1.3 : 0;
     this.material.roughness = 1;
     this.material.metalness = 1;
     this.material.aoMapIntensity = 1;
@@ -569,6 +573,7 @@ export class TabPbrManager {
       roughness: 1,
       metalness: 1,
       aoIntensity: 1,
+      emissiveIntensity: this.hasPaletteEmissive ? 1.3 : 0,
     };
     this.notify();
   }

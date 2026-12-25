@@ -5,9 +5,9 @@ import type { StudioConfig } from '../core/types';
  * Copy this template folder for a new kit, then edit ONLY files inside `src/kit/`.
  */
 export const STUDIO_CONFIG: StudioConfig = {
-  title: '3D Asset Studio',
-  subtitle: 'Universal glTF 2.0 Template',
-  version: 'v2.0.0',
+  title: 'Toy Workshop Studio',
+  subtitle: '3D Asset Kit Base',
+  version: 'v2.1.0',
 
   // 'low-poly' | 'stylized' | 'high-poly'
   qualityProfile: 'stylized',
@@ -41,5 +41,6 @@ export const STUDIO_CONFIG: StudioConfig = {
     enablePrompts: true,
     enableRefPack: true,
     enableQualitySwitcher: true,
+    sunnyTheme: true,
   },
 };

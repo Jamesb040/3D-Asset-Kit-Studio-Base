@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import JSZip from 'jszip';
 import {
+  buildPropAnimationClips,
   buildUvManifest,
   instantiatePackedProp,
   triangleCountForTab,
@@ -26,6 +27,10 @@ interface ExportCanvases {
 
 function slugify(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+}
+
+function clampByte(v: number): number {
+  return v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
 }
 
 function createCanvas(size: number, fill: string): HTMLCanvasElement {
@@ -56,20 +61,70 @@ function resizeTextureToCanvas(texture: THREE.Texture | null, size: number): HTM
   }
 }
 
+/**
+ * Bug 1 fix: bake the viewer's Roughness and Metalness multiplier sliders directly into
+ * the exported ORM canvas (G = Roughness, B = Metalness) so both the embedded GLB AND
+ * the loose `Textures/orm.{png|webp}` match the preview 1:1 with zero double-multiply.
+ */
+function bakeOrmMultipliers(canvas: HTMLCanvasElement, roughMult: number, metalMult: number): HTMLCanvasElement {
+  if (Math.abs(roughMult - 1) < 0.001 && Math.abs(metalMult - 1) < 0.001) return canvas;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return canvas;
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    d[i + 1] = clampByte(d[i + 1] * roughMult);
+    d[i + 2] = clampByte(d[i + 2] * metalMult);
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+
+/**
+ * Bug 3 fix: bake `normalScale` (strength + optional DirectX -Y flip) into the exported
+ * OpenGL (+Y) tangent-space normal canvas and renormalize so both the embedded GLB AND
+ * loose `Textures/normal.{png|webp}` carry the exact same relief & orientation.
+ */
+function bakeNormalScale(canvas: HTMLCanvasElement, scaleX: number, scaleY: number): HTMLCanvasElement {
+  if (Math.abs(scaleX - 1) < 0.001 && Math.abs(scaleY - 1) < 0.001) return canvas;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return canvas;
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const nx = ((d[i] / 255) * 2 - 1) * scaleX;
+    const ny = ((d[i + 1] / 255) * 2 - 1) * scaleY;
+    const nz = Math.max(0.001, (d[i + 2] / 255) * 2 - 1);
+    const inv = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz);
+    d[i] = clampByte((nx * inv * 0.5 + 0.5) * 255);
+    d[i + 1] = clampByte((ny * inv * 0.5 + 0.5) * 255);
+    d[i + 2] = clampByte((nz * inv * 0.5 + 0.5) * 255);
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+
 function buildExportCanvases(material: THREE.MeshStandardMaterial, size: number): ExportCanvases {
   const albedo = resizeTextureToCanvas(material.map, size) ?? createCanvas(size, '#8a8a8a');
-  const normal = resizeTextureToCanvas(material.normalMap, size) ?? createCanvas(size, 'rgb(128,128,255)');
-  const orm =
+  const rawNormal = resizeTextureToCanvas(material.normalMap, size) ?? createCanvas(size, 'rgb(128,128,255)');
+  const normal = bakeNormalScale(rawNormal, material.normalScale.x, material.normalScale.y);
+  const rawOrm =
     resizeTextureToCanvas(material.aoMap ?? material.roughnessMap ?? material.metalnessMap, size) ??
     createCanvas(size, 'rgb(255,200,0)');
+  const orm = bakeOrmMultipliers(rawOrm, material.roughness, material.metalness);
   const emissive = material.emissiveMap ? resizeTextureToCanvas(material.emissiveMap, size) : null;
   return { albedo, normal, orm, emissive };
 }
 
+/**
+ * Use `flipY = false` paired with glTF top-left UVs (`v = 1 - v` inside `instantiatePackedProp`).
+ * That guarantees embedded GLB images and loose `Textures/*.{png|webp}` match 1:1 pixel-for-pixel
+ * and look right-side up in every image viewer and game engine (Unity, Godot, Unreal, Blender, Web).
+ */
 function toExportTexture(canvas: HTMLCanvasElement, colorSpace: THREE.ColorSpace, name: string): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = colorSpace;
-  tex.flipY = true;
+  tex.flipY = false;
   tex.anisotropy = 8;
   tex.name = name;
   tex.needsUpdate = true;
@@ -86,6 +141,7 @@ function buildGlTFMaterial(source: THREE.MeshStandardMaterial, canvases: ExportC
     aoMap: ormTex,
     roughnessMap: ormTex,
     metalnessMap: ormTex,
+    // Already baked directly into `canvases.orm` so glTF factor stays 1.0 (zero double-multiply)
     roughness: 1,
     metalness: 1,
     aoMapIntensity: source.aoMapIntensity,
@@ -96,7 +152,8 @@ function buildGlTFMaterial(source: THREE.MeshStandardMaterial, canvases: ExportC
     emissiveIntensity: canvases.emissive ? source.emissiveIntensity : 0,
     flatShading: source.flatShading,
   });
-  mat.normalScale.copy(source.normalScale);
+  // Strength & DirectX flip are already baked into `canvases.normal`
+  mat.normalScale.set(1, 1);
   mat.needsUpdate = true;
   return mat;
 }
@@ -110,7 +167,15 @@ function disposeGlTFMaterial(mat: THREE.MeshStandardMaterial): void {
   mat.dispose();
 }
 
-function parseGlb(root: THREE.Object3D): Promise<Blob> {
+function disposeClonedGeometries(root: THREE.Object3D): void {
+  root.traverse((child) => {
+    if ((child as THREE.Mesh).isMesh) {
+      (child as THREE.Mesh).geometry.dispose();
+    }
+  });
+}
+
+function parseGlb(root: THREE.Object3D, animations: THREE.AnimationClip[] = []): Promise<Blob> {
   return new Promise((resolve, reject) => {
     const exporter = new GLTFExporter();
     root.updateMatrixWorld(true);
@@ -121,7 +186,7 @@ function parseGlb(root: THREE.Object3D): Promise<Blob> {
         else reject(new Error('GLTFExporter did not return binary GLB output.'));
       },
       (err) => reject(err instanceof Error ? err : new Error(String(err))),
-      { binary: true, onlyVisible: true, trs: true },
+      { binary: true, onlyVisible: true, trs: true, animations },
     );
   });
 }
@@ -152,6 +217,7 @@ function buildEngineReadme(tab: TabKitDefinition, layout: PackedTab, res: Export
   const hasEmissive = layout.props.some((p) =>
     p.parts.some((pt) => Boolean(tab.palette[pt.materialId]?.emissive)),
   );
+  const hasClips = layout.props.some((p) => (p.blueprint.animations?.length ?? 0) > 0);
   return [
     `# ${tab.title} — Game-Ready 3D Asset Pack`,
     ``,
@@ -159,23 +225,23 @@ function buildEngineReadme(tab: TabKitDefinition, layout: PackedTab, res: Export
     `Resolution: **${res} × ${res}** | Texture format: **${ext.toUpperCase()}** | Assets: **${layout.props.length}** | Total Tris: **${triangleCountForTab(layout).toLocaleString()}**`,
     ``,
     `## Contents`,
-    `- \`Models_GLB/${tab.id}_kit.glb\` — Full kit laid out in one scene (embedded PBR textures)`,
+    `- \`Models_GLB/${tab.id}_kit.glb\` — Full kit laid out in one scene (embedded PBR textures${hasClips ? ' + animations' : ''})`,
     `- \`Models_GLB/<asset>.glb\` — Individual asset GLBs grounded at \`Y = 0\`, centered at origin`,
-    `- \`Textures/albedo.${ext}\` — Base Color / Albedo (**sRGB**)`,
-    `- \`Textures/normal.${ext}\` — Tangent-Space Normal (**Linear, OpenGL +Y**)`,
-    `- \`Textures/orm.${ext}\` — Channel-packed **ORM** (**Linear**: \`R\`=AO, \`G\`=Roughness, \`B\`=Metalness)`,
+    `- \`Textures/albedo.${ext}\` — Base Color / Albedo (**sRGB**, right-side-up, matches GLB UVs 1:1)`,
+    `- \`Textures/normal.${ext}\` — Tangent-Space Normal (**Linear, OpenGL +Y**, strength & flip baked in)`,
+    `- \`Textures/orm.${ext}\` — Channel-packed **ORM** (**Linear**: \`R\`=AO, \`G\`=Roughness, \`B\`=Metalness, sliders baked in)`,
     hasEmissive ? `- \`Textures/emissive.${ext}\` — Emissive glow map (**sRGB**)` : null,
     `- \`manifest.json\` & \`uv_manifest.json\` — Metadata and exact pixel/UV island coordinates`,
     ``,
     `## Engine Import Guide`,
-    `- **Godot 4:** Drag \`.glb\` files directly into your project. Godot imports Albedo, Normal (+Y), and ORM natively with zero manual setup.`,
+    `- **Godot 4:** Drag \`.glb\` files directly into your project. Godot imports Albedo, Normal (+Y), ORM${hasClips ? ', and animation clips' : ''} natively with zero manual setup.`,
     `- **Unity (URP/HDRP):** Use \`glTFast\` (recommended) to import \`.glb\` directly, or wire \`albedo\`, \`normal\` (OpenGL), and split \`orm\` channels into your Mask/Metallic-Smoothness map (\`Smoothness = 1 - Roughness\`).`,
     `- **Unreal Engine 5:** Drag \`.glb\` into the Content Browser (Interchange/glTF importer). Set \`normal\` to flip Green channel if using DirectX normal convention, and ensure \`orm\` has **sRGB OFF**.`,
     `- **Three.js / Babylon.js:** Load \`.glb\` directly with \`GLTFLoader\` / \`SceneLoader.ImportMeshAsync\`. All PBR channels and \`uv1\` AO coordinates are pre-configured.`,
     ``,
     `## Scale & Axis Convention`,
     `- **1 unit = 1 meter** | **Y-Up** | Grounded at **Y = 0** | Forward **+Z**`,
-    `- Rigged assets (e.g. rotating turrets/wheels/beacons) export named pivot child nodes (\`trs: true\`).`,
+    `- Rigged assets (e.g. rotating turrets/barrels/wheels/beacons) export nested named pivot nodes (\`trs: true\`).`,
   ]
     .filter((line): line is string => line !== null)
     .join('\n');
@@ -189,13 +255,18 @@ export async function exportSelectedPropGlb(
 ): Promise<ExportBundleResult> {
   const canvases = buildExportCanvases(material, resolution);
   const expMat = buildGlTFMaterial(material, canvases);
-  const root = instantiatePackedProp(prop, expMat, 0);
+  const root = instantiatePackedProp(prop, expMat, 0, {
+    forGlbExport: true,
+    flatShading: material.flatShading,
+  });
   root.position.set(0, 0, 0);
+  const clips = buildPropAnimationClips(prop);
   const filename = `${tabId}_${slugify(prop.blueprint.name)}_${resolution}.glb`;
   try {
-    downloadBlob(await parseGlb(root), filename);
+    downloadBlob(await parseGlb(root, clips), filename);
     return { filename };
   } finally {
+    disposeClonedGeometries(root);
     disposeGlTFMaterial(expMat);
   }
 }
@@ -212,18 +283,25 @@ export async function exportFullTabGlb(
   const { positions } = computeShowcasePositions(layout);
   const group = new THREE.Group();
   group.name = `${tabTitle}_Kit`;
+  const allClips: THREE.AnimationClip[] = [];
+
   layout.props.forEach((prop, idx) => {
-    const obj = instantiatePackedProp(prop, expMat, idx);
+    const obj = instantiatePackedProp(prop, expMat, idx, {
+      forGlbExport: true,
+      flatShading: material.flatShading,
+    });
     const pos = positions[idx] ?? { x: 0, z: 0 };
     obj.position.set(pos.x, 0, pos.z);
     group.add(obj);
+    allClips.push(...buildPropAnimationClips(prop));
   });
 
   const filename = `${tabId}_kit_${resolution}.glb`;
   try {
-    downloadBlob(await parseGlb(group), filename);
+    downloadBlob(await parseGlb(group, allClips), filename);
     return { filename };
   } finally {
+    disposeClonedGeometries(group);
     disposeGlTFMaterial(expMat);
   }
 }
@@ -242,23 +320,36 @@ export async function exportReleaseZipBundle(
   const { positions } = computeShowcasePositions(layout);
   const zip = new JSZip();
 
+  const group = new THREE.Group();
+  group.name = `${tab.title}_Kit`;
+  const allClips: THREE.AnimationClip[] = [];
+
   try {
     onProgress?.('Building full kit GLB...');
-    const group = new THREE.Group();
-    group.name = `${tab.title}_Kit`;
     layout.props.forEach((prop, idx) => {
-      const obj = instantiatePackedProp(prop, expMat, idx);
+      const obj = instantiatePackedProp(prop, expMat, idx, {
+        forGlbExport: true,
+        flatShading: material.flatShading,
+      });
       const pos = positions[idx] ?? { x: 0, z: 0 };
       obj.position.set(pos.x, 0, pos.z);
       group.add(obj);
+      allClips.push(...buildPropAnimationClips(prop));
     });
-    zip.file(`Models_GLB/${tab.id}_kit.glb`, await parseGlb(group));
+    zip.file(`Models_GLB/${tab.id}_kit.glb`, await parseGlb(group, allClips));
 
     for (const [idx, prop] of layout.props.entries()) {
       onProgress?.(`Packing ${prop.blueprint.name}.glb (${idx + 1}/${layout.props.length})...`);
-      const single = instantiatePackedProp(prop, expMat, idx);
+      const single = instantiatePackedProp(prop, expMat, idx, {
+        forGlbExport: true,
+        flatShading: material.flatShading,
+      });
       single.position.set(0, 0, 0);
-      zip.file(`Models_GLB/${slugify(prop.blueprint.name)}.glb`, await parseGlb(single));
+      try {
+        zip.file(`Models_GLB/${slugify(prop.blueprint.name)}.glb`, await parseGlb(single, buildPropAnimationClips(prop)));
+      } finally {
+        disposeClonedGeometries(single);
+      }
     }
 
     onProgress?.(`Encoding ${format.toUpperCase()} textures (${resolution}²)...`);
@@ -282,8 +373,10 @@ export async function exportReleaseZipBundle(
       tabId: tab.id,
       tabTitle: tab.title,
       standard: 'glTF 2.0 Metallic-Roughness',
+      uvOrigin: 'top-left (flipY=false, matches loose Textures/* 1:1)',
       resolution,
       textureFormat: ext,
+      flatShadingBaked: material.flatShading,
       triangleCount: triangleCountForTab(layout),
       assetCount: layout.props.length,
       textures: {
@@ -306,6 +399,7 @@ export async function exportReleaseZipBundle(
         id: p.blueprint.id,
         name: p.blueprint.name,
         mode: p.blueprint.mode ?? 'merged',
+        animations: (p.blueprint.animations ?? []).map((a) => a.name),
         triangles: p.triangleCount,
         glb: `Models_GLB/${slugify(p.blueprint.name)}.glb`,
       })),
@@ -321,6 +415,7 @@ export async function exportReleaseZipBundle(
     downloadBlob(blob, filename);
     return { filename };
   } finally {
+    disposeClonedGeometries(group);
     disposeGlTFMaterial(expMat);
   }
 }

@@ -39,6 +39,8 @@ export interface PackedSubPart {
 
 export interface PackedRigPart {
   name: string;
+  parentPivot?: string;
+  /** World-space pivot origin defined by the author. */
   pivotOrigin: [number, number, number];
   geometry: THREE.BufferGeometry;
 }
@@ -581,8 +583,27 @@ export function packProp(
   const uvTriangles: UVTriangle[] = [];
   const packedParts: PackedSubPart[] = [];
 
-  const pivotGroups = new Map<string, { origin: [number, number, number]; geometries: THREE.BufferGeometry[] }>();
   const isRigged = blueprint.mode === 'rigged';
+
+  // Bug 2 fix: resolve pivot origins & parents deterministically BEFORE the sorted placement loop
+  const pivotOrigins = new Map<string, [number, number, number]>();
+  const pivotParents = new Map<string, string>();
+  if (isRigged) {
+    for (const part of blueprint.subParts) {
+      const name = part.pivot ?? 'Body';
+      if (part.pivotOrigin && !pivotOrigins.has(name)) {
+        pivotOrigins.set(name, part.pivotOrigin);
+      }
+      if (part.parentPivot && part.parentPivot !== name && !pivotParents.has(name)) {
+        pivotParents.set(name, part.parentPivot);
+      }
+    }
+  }
+
+  const pivotGroups = new Map<
+    string,
+    { origin: [number, number, number]; parentPivot?: string; geometries: THREE.BufferGeometry[] }
+  >();
 
   for (const placement of placements) {
     const sourceIndex = placement.request.index;
@@ -609,7 +630,8 @@ export function packProp(
     if (isRigged) {
       const pivotName = sourcePart.pivot ?? 'Body';
       const entry = pivotGroups.get(pivotName) ?? {
-        origin: sourcePart.pivotOrigin ?? [0, 0, 0],
+        origin: pivotOrigins.get(pivotName) ?? [0, 0, 0],
+        parentPivot: pivotParents.get(pivotName),
         geometries: [],
       };
       const localGeo = mapped.clone();
@@ -642,7 +664,12 @@ export function packProp(
       const geo = mergeNormalizedGeometries(entry.geometries);
       copyUvToUv1(geo);
       geo.name = name;
-      rigParts.push({ name, pivotOrigin: entry.origin, geometry: geo });
+      rigParts.push({
+        name,
+        parentPivot: entry.parentPivot,
+        pivotOrigin: entry.origin,
+        geometry: geo,
+      });
     }
   }
 
@@ -756,13 +783,96 @@ export function triangleCountForTab(layout: PackedTab): number {
 }
 
 /**
- * Helper to instantiate either a merged Mesh or a rigged Group from a PackedProp.
+ * Convert declarative `AnimationClipDef[]` on a PropBlueprint into Three.js `AnimationClip[]`.
+ * Works identically for both viewport preview and GLB export.
+ */
+export function buildPropAnimationClips(prop: PackedProp): THREE.AnimationClip[] {
+  const defs = prop.blueprint.animations;
+  if (!defs || defs.length === 0) return [];
+
+  const partOrigins = new Map<string, [number, number, number]>();
+  for (const part of prop.rigParts) {
+    partOrigins.set(part.name, part.pivotOrigin);
+  }
+  const partParents = new Map<string, string | undefined>();
+  for (const part of prop.rigParts) {
+    partParents.set(part.name, part.parentPivot);
+  }
+
+  const localOriginOf = (name: string): [number, number, number] => {
+    const o = partOrigins.get(name) ?? [0, 0, 0];
+    const pName = partParents.get(name);
+    if (!pName || !partOrigins.has(pName)) return o;
+    const po = partOrigins.get(pName)!;
+    return [o[0] - po[0], o[1] - po[1], o[2] - po[2]];
+  };
+
+  return defs.map((clipDef) => {
+    const tracks: THREE.KeyframeTrack[] = [];
+    for (const t of clipDef.tracks) {
+      if (t.property.startsWith('position.')) {
+        const axis = t.property.endsWith('.x') ? 0 : t.property.endsWith('.y') ? 1 : 2;
+        const base = localOriginOf(t.pivot);
+        const flat: number[] = [];
+        for (const v of t.values) {
+          const p: [number, number, number] = [base[0], base[1], base[2]];
+          p[axis] += v;
+          flat.push(p[0], p[1], p[2]);
+        }
+        tracks.push(new THREE.VectorKeyframeTrack(`${t.pivot}.position`, t.times, flat));
+      } else {
+        // Group rotations cleanly into QuaternionKeyframeTrack for glTF 2.0 compatibility
+        const axis = t.property.endsWith('.x') ? 'x' : t.property.endsWith('.y') ? 'y' : 'z';
+        const quats: number[] = [];
+        const e = new THREE.Euler();
+        const q = new THREE.Quaternion();
+        for (const angle of t.values) {
+          e.set(axis === 'x' ? angle : 0, axis === 'y' ? angle : 0, axis === 'z' ? angle : 0, 'XYZ');
+          q.setFromEuler(e);
+          quats.push(q.x, q.y, q.z, q.w);
+        }
+        tracks.push(new THREE.QuaternionKeyframeTrack(`${t.pivot}.quaternion`, t.times, quats));
+      }
+    }
+    return new THREE.AnimationClip(clipDef.name, clipDef.duration, tracks);
+  });
+}
+
+/**
+ * Helper to instantiate either a merged Mesh or a nested rigged Group from a PackedProp.
+ * When `options.forGlbExport` is true, UVs are converted to glTF top-left origin (`v = 1 - v`)
+ * so embedded and loose PNG/WebP textures match 1:1 without flipping, and `flatShading`
+ * splits vertex normals so Low-Poly models stay razor-faceted in every engine.
  */
 export function instantiatePackedProp(
   prop: PackedProp,
   material: THREE.Material,
   index = 0,
+  options?: { forGlbExport?: boolean; flatShading?: boolean },
 ): THREE.Object3D {
+  const prepGeometry = (source: THREE.BufferGeometry): THREE.BufferGeometry => {
+    if (!options?.forGlbExport && !options?.flatShading) return source;
+    let geo = source.clone();
+    if (options.forGlbExport && options.flatShading && geo.index) {
+      const nonIndexed = geo.toNonIndexed();
+      geo.dispose();
+      geo = nonIndexed;
+      geo.computeVertexNormals();
+    }
+    if (options.forGlbExport) {
+      for (const attrName of ['uv', 'uv1']) {
+        const attr = geo.getAttribute(attrName);
+        if (attr) {
+          for (let i = 0; i < attr.count; i += 1) {
+            attr.setY(i, 1 - attr.getY(i));
+          }
+          attr.needsUpdate = true;
+        }
+      }
+    }
+    return geo;
+  };
+
   if (prop.blueprint.mode === 'rigged' && prop.rigParts.length > 0) {
     const group = new THREE.Group();
     group.name = prop.blueprint.name;
@@ -770,22 +880,46 @@ export function instantiatePackedProp(
     group.userData.propId = prop.blueprint.id;
     group.userData.mode = 'rigged';
 
+    const nodes = new Map<string, THREE.Group>();
+    const partByName = new Map<string, PackedRigPart>();
+
     for (const part of prop.rigParts) {
+      partByName.set(part.name, part);
       const pivotGroup = new THREE.Group();
       pivotGroup.name = part.name;
-      pivotGroup.position.set(part.pivotOrigin[0], part.pivotOrigin[1], part.pivotOrigin[2]);
 
-      const mesh = new THREE.Mesh(part.geometry, material);
+      const mesh = new THREE.Mesh(prepGeometry(part.geometry), material);
       mesh.name = `${part.name}_Mesh`;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       pivotGroup.add(mesh);
-      group.add(pivotGroup);
+      nodes.set(part.name, pivotGroup);
     }
+
+    // Wire nested parent -> child hierarchy using relative local offsets
+    for (const part of prop.rigParts) {
+      const node = nodes.get(part.name)!;
+      const parentName = part.parentPivot;
+      const parentPart = parentName && parentName !== part.name ? partByName.get(parentName) : undefined;
+      const parentNode = parentPart ? nodes.get(parentPart.name) : undefined;
+
+      if (parentPart && parentNode) {
+        node.position.set(
+          part.pivotOrigin[0] - parentPart.pivotOrigin[0],
+          part.pivotOrigin[1] - parentPart.pivotOrigin[1],
+          part.pivotOrigin[2] - parentPart.pivotOrigin[2],
+        );
+        parentNode.add(node);
+      } else {
+        node.position.set(part.pivotOrigin[0], part.pivotOrigin[1], part.pivotOrigin[2]);
+        group.add(node);
+      }
+    }
+
     return group;
   }
 
-  const mesh = new THREE.Mesh(prop.geometry, material);
+  const mesh = new THREE.Mesh(prepGeometry(prop.geometry), material);
   mesh.name = prop.blueprint.name;
   mesh.userData.propIndex = index;
   mesh.userData.propId = prop.blueprint.id;
