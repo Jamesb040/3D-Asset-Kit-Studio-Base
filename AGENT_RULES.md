@@ -20,6 +20,7 @@ This template targets **Godot 4, Unity (URP/HDRP), Unreal Engine 5, Three.js, an
 - **ORM Map**: Linear, channel-packed **`R` = AO, `G` = Roughness, `B` = Metalness**. Upload individual grayscale `AO` / `Roughness` / `Metalness` maps (easier for NB3!) and missing channels fall back to `palette.ts` automatically. Roughness/Metalness sliders are baked into both the GLB and loose `Textures/orm.{png|webp}`.
 - **Optional Depth / Height**: Never attached as a raw glTF `bumpMap`. Instead, Sobel slopes fold relief directly into `normalMap` (plus optional crevice AO) and optionally export as `Textures/height.{png|webp}` in the Release ZIP.
 - **Optional Emissive**: sRGB on pure black background.
+- **Mandatory Colored Placeholder Base for Image Gen**: Every material in `src/kit/palette.ts` MUST have a clear, distinct `color` hex and semantic `style`. Those colors render the exported **placeholder Albedo PNG** (clean, procedural base to edit/repaint), **Color-ID PNG** (high-contrast segmentation mask), and **Labeled Template PNG** (cell boxes + names + color legend inside the Reference Pack ZIP). Never ship blank/gray-only UV atlases — image generators (like NB3) need colored placeholder shapes to edit accurately.
 - **UV Orientation**: Exports use top-left glTF origin (`v = 1 - v`, `flipY = false`) so embedded GLB textures and loose `Textures/*.{png|webp}` match 1:1 pixel-for-pixel.
 - **Low-Poly Flat Shading**: When `flatShading` is enabled, export splits vertex normals automatically so assets stay faceted in every engine.
 
@@ -80,13 +81,19 @@ export function makeMiniTurret(): PropBlueprint {
 }
 ```
 
-## 5. Conventions & Verification
+## 5. Conventions, Z-Fighting Check & Cross-Platform Verification
 
 - **1 unit = 1 meter**, **Y-Up**, **Forward = `+Z`**, grounded at **`y = 0`**, centered near `x = z = 0`.
 - Use `mode: 'merged'` (default) for static props; `mode: 'rigged'` for articulated assets.
 - Use `atlasPreset: 'auto-grid'` for arbitrary counts, or `'grid-2x2-strip' | 'grid-3x2-strip' | 'grid-3x3-corner' | 'single-hero'`.
+- **Avoid Coplanar Z-Fighting**: `npm run validate` runs a pure-JS **Sutherland–Hodgman coplanar overlap detector** on every prop's sub-parts (flags triangles from different sub-parts within `2 mm` along a parallel plane with `>= 1 mm²` 2D overlap). When flagged, offset overlapping trim, stripes, straps, or windows by **`0.005–0.01 m`**. Pass `--strict-zfight` (`npm run validate -- --strict-zfight`) to fail on z-fight hits.
+- **Cross-Platform Shell Discipline (Windows PowerShell vs Linux/macOS bash)**:
+  - Check which OS and shell you are in before running commands.
+  - Run npm commands **separately** instead of chaining with `&&` (fails on Windows PowerShell 5.1; on PS 5.1 use `;` and check `$LASTEXITCODE`).
+  - Never assume POSIX tools (`rm -rf`, `grep`, `head`, `tail`, `sed`, `export`) on Windows, and never run PowerShell cmdlets or Windows `C:\...` paths on Linux/macOS remotes.
+  - Keep all `package.json` scripts pure Node / Vite / TypeScript.
 - Always run all three checks after edits (no Playwright/headless browsers unless requested):
-  ```bash
+  ```text
   npm run typecheck
   npm run validate
   npm run build

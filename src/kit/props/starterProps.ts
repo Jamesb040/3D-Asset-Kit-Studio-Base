@@ -31,12 +31,12 @@ function makeToyCrate(): PropBlueprint {
       {
         name: 'StrapLeft',
         materialId: 'teal_paint',
-        geometry: placeAt(createBevelBox(0.09, 0.79, 0.82, 0.015), -0.32, 0.4, 0),
+        geometry: placeAt(createBevelBox(0.09, 0.79, 0.87, 0.015), -0.32, 0.415, 0),
       },
       {
         name: 'StrapRight',
         materialId: 'teal_paint',
-        geometry: placeAt(createBevelBox(0.09, 0.79, 0.82, 0.015), 0.32, 0.4, 0),
+        geometry: placeAt(createBevelBox(0.09, 0.79, 0.87, 0.015), 0.32, 0.415, 0),
       },
       {
         name: 'LatchFront',

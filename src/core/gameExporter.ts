@@ -10,7 +10,7 @@ import {
   type PackedTab,
 } from './atlasPacker';
 import { buildTexturePrompts } from './promptBuilder';
-import { generateStarterMapCanvas } from './referenceGen';
+import { generateLabeledTemplateCanvas, generateStarterMapCanvas } from './referenceGen';
 import { computeShowcasePositions } from './viewport';
 import type { ExportFormat, ExportResolution, TabKitDefinition } from './types';
 
@@ -426,9 +426,10 @@ export async function exportReferencePackZip(
   onProgress?: (label: string) => void,
 ): Promise<ExportBundleResult> {
   const zip = new JSZip();
-  onProgress?.('Rendering reference sheets (Albedo / Color-ID / Normal / Depth / ORM)...');
+  onProgress?.('Rendering reference sheets (Albedo / Color-ID / Labeled Template / Normal / Depth / ORM)...');
   const albedo = generateStarterMapCanvas(layout, tab.palette, 'albedo', false);
   const colorId = generateStarterMapCanvas(layout, tab.palette, 'color-id', false);
+  const labeledTemplate = generateLabeledTemplateCanvas(layout, tab.palette, 'procedural');
   const normal = generateStarterMapCanvas(layout, tab.palette, 'normal', false);
   const depth = generateStarterMapCanvas(layout, tab.palette, 'depth', false);
   const orm = generateStarterMapCanvas(layout, tab.palette, 'orm', false);
@@ -437,6 +438,7 @@ export async function exportReferencePackZip(
 
   zip.file(`${tab.id}_ref_albedo_${layout.atlasSize}.png`, await canvasToBlob(albedo, 'png'));
   zip.file(`${tab.id}_ref_color_id_${layout.atlasSize}.png`, await canvasToBlob(colorId, 'png'));
+  zip.file(`${tab.id}_ref_labeled_template_${layout.atlasSize}.png`, await canvasToBlob(labeledTemplate, 'png'));
   zip.file(`${tab.id}_ref_normal_gl_${layout.atlasSize}.png`, await canvasToBlob(normal, 'png'));
   zip.file(`${tab.id}_ref_depth_${layout.atlasSize}.png`, await canvasToBlob(depth, 'png'));
   zip.file(`${tab.id}_ref_orm_${layout.atlasSize}.png`, await canvasToBlob(orm, 'png'));

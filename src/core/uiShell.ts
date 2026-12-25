@@ -426,10 +426,11 @@ export class StudioShell {
         <button type="button" class="primary-button full-width" data-action="open-preview">Open 2D Atlas Preview</button>
         <div class="mini-grid-2">
           <button type="button" class="secondary-button" data-action="dl-ref-albedo">Albedo PNG</button>
+          <button type="button" class="secondary-button" data-action="dl-ref-color-id">Color-ID PNG</button>
           <button type="button" class="secondary-button" data-action="dl-ref-normal">Normal PNG</button>
           <button type="button" class="secondary-button" data-action="dl-ref-orm">ORM PNG</button>
-          <button type="button" class="secondary-button" data-action="dl-manifest">UV Manifest</button>
         </div>
+        <button type="button" class="ghost-button full-width" data-action="dl-manifest">Download UV Manifest JSON</button>
         ${f.enableRefPack ? `<button type="button" class="secondary-button full-width" data-action="dl-ref-pack">Download Ref Pack (.zip)</button>` : ''}
         ${
           f.enablePrompts
@@ -736,6 +737,9 @@ export class StudioShell {
           break;
         case 'dl-ref-albedo':
           downloadCanvasPng(rt.starters.albedo, `${rt.def.id}_albedo_${rt.layout.atlasSize}.png`);
+          break;
+        case 'dl-ref-color-id':
+          downloadCanvasPng(rt.starters.colorId, `${rt.def.id}_color_id_${rt.layout.atlasSize}.png`);
           break;
         case 'dl-ref-normal':
           downloadCanvasPng(rt.starters.normal, `${rt.def.id}_normal_gl_${rt.layout.atlasSize}.png`);

@@ -23,12 +23,21 @@ Emissive Parts:   (headlights, beacons, lanterns, radar screens, or none)
 ```
 
 ## Verification & "Done" Checklist
-1. Every prop has a unique `id`, valid `materialId`s in `palette.ts`, and rests cleanly at `y = 0`.
+1. Every prop has a unique `id`, valid `materialId`s in `palette.ts` with **distinct placeholder `color` hexes** (used to render the colored placeholder Albedo & Color-ID UV atlases for image generators), and rests cleanly at `y = 0`.
 2. Any rigged prop uses consistent `pivotOrigin` and valid `parentPivot` names (plus declarative `animations` if it should move in Godot/Unity/Unreal/Web).
-3. Run all three checks and confirm zero errors:
-   ```bash
+3. Zero coplanar Z-fighting warnings from `npm run validate` (nudge overlapping trim/panels by `0.005–0.01 m` if flagged).
+4. Run all three checks **separately** (cross-platform: works on Windows PowerShell 5.1, PowerShell 7+, and Linux/macOS bash):
+   ```text
    npm run typecheck
    npm run validate
    npm run build
    ```
-4. Stop and summarize the created assets, triangle counts, UV fill %, and any warnings.
+5. Stop and summarize the created assets, triangle counts, UV fill %, and any warnings.
+
+## Cross-Platform Shell Rules (Windows vs. Linux/macOS)
+Agents may run on **Windows PowerShell** or a **remote Linux/macOS bash** shell:
+- **Check your OS and shell first** before running terminal commands.
+- **Run `npm run ...` scripts separately** — do NOT assume `&&` or `||` works (Windows PowerShell 5.1 rejects `&&`).
+- **On Windows PowerShell 5.1:** use `;` (checking `$LASTEXITCODE`) and PowerShell cmdlets (`Remove-Item`, `Select-String`, `Get-Content`, `Get-ChildItem`) — never assume `rm -rf`, `grep`, `head`, `tail`, `sed`, `touch`, or `export`.
+- **On Linux / macOS bash:** use POSIX commands and forward slashes `/` — never run PowerShell cmdlets or Windows `C:\...` paths.
+- Keep `package.json` scripts pure Node / Vite / TypeScript so they run identically everywhere.

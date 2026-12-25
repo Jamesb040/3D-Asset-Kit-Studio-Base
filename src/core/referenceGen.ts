@@ -369,6 +369,63 @@ export function renderAtlasPreview(
   ctx.restore();
 }
 
+/**
+ * Generates a colored, labeled UV atlas guide (placeholder Albedo + cell boxes + asset names
+ * + color legend for every material in the palette + watermark safe-zone outline).
+ * Ideal as a visual companion alongside the clean watermark-free Albedo & Color-ID maps.
+ */
+export function generateLabeledTemplateCanvas(
+  layout: PackedTab,
+  palette: MaterialPalette,
+  mode: ReferenceMode = 'procedural',
+): HTMLCanvasElement {
+  const base = generateStarterMapCanvas(layout, palette, mode === 'color-id' ? 'color-id' : 'albedo', true);
+  const { canvas, ctx } = createSizedCanvas(layout.atlasSize, ALBEDO_BG);
+  renderAtlasPreview(canvas, base, layout, true);
+
+  // Draw compact material color legend along the bottom blank strip (if room)
+  const scale = layout.atlasSize / 2048;
+  const styles = Object.values(palette);
+  if (styles.length > 0 && layout.watermark.h > 48) {
+    const stripY = layout.atlasSize - layout.watermark.h;
+    const maxLegendW = Math.max(200, layout.watermark.x - Math.round(24 * scale));
+    const padX = Math.round(20 * scale);
+    const chipW = Math.round(24 * scale);
+    const chipH = Math.round(24 * scale);
+    const fontSize = Math.max(12, Math.round(22 * scale));
+    ctx.save();
+    ctx.fillStyle = 'rgba(18, 22, 29, 0.9)';
+    ctx.fillRect(padX * 0.5, stripY + 8 * scale, maxLegendW, layout.watermark.h - 16 * scale);
+    ctx.font = `700 ${fontSize}px "Nunito", "Segoe UI", system-ui, sans-serif`;
+    ctx.textBaseline = 'middle';
+
+    let x = padX;
+    let y = stripY + Math.round(44 * scale);
+    const rowH = Math.round(44 * scale);
+    for (const s of styles) {
+      const hex = mode === 'color-id' ? resolveColorIdHex(s.id, palette) : s.color;
+      const label = `${s.label} (${hex})`;
+      const itemW = chipW + Math.round(12 * scale) + Math.ceil(ctx.measureText(label).width) + Math.round(28 * scale);
+      if (x + itemW > maxLegendW && x > padX) {
+        x = padX;
+        y += rowH;
+      }
+      if (y + chipH > layout.atlasSize - 12 * scale) break;
+      ctx.fillStyle = hex;
+      ctx.fillRect(x, y - chipH * 0.5, chipW, chipH);
+      ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+      ctx.lineWidth = Math.max(1, 2 * scale);
+      ctx.strokeRect(x, y - chipH * 0.5, chipW, chipH);
+      ctx.fillStyle = '#f2f6fb';
+      ctx.fillText(label, x + chipW + Math.round(10 * scale), y);
+      x += itemW;
+    }
+    ctx.restore();
+  }
+
+  return canvas;
+}
+
 export function downloadCanvasPng(canvas: HTMLCanvasElement, filename: string): void {
   canvas.toBlob((blob) => {
     if (!blob) return;
